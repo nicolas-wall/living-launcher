@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/fallback_bg">
+
+    <ImageView
+        android:id="@+id/bgA"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <ImageView
+        android:id="@+id/bgB"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <View
+        android:id="@+id/scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/scrim" />
+
+    <LinearLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:gravity="bottom"
+        android:orientation="vertical"
+        android:paddingBottom="28dp">
+
+        <TextView
+            android:id="@+id/inputsHeader"
+            style="@style/RowHeader"
+            android:text="@string/inputs" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/inputsRow"
+            android:layout_width="match_parent"
+            android:layout_height="112dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingStart="44dp"
+            android:paddingEnd="44dp" />
+
+        <TextView
+            style="@style/RowHeader"
+            android:layout_marginTop="6dp"
+            android:text="@string/apps" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/appsRow"
+            android:layout_width="match_parent"
+            android:layout_height="112dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingStart="44dp"
+            android:paddingEnd="44dp" />
+    </LinearLayout>
+
+    <TextClock
+        android:id="@+id/clock"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="28dp"
+        android:layout_marginEnd="48dp"
+        android:format12Hour="H:mm"
+        android:format24Hour="H:mm"
+        android:shadowColor="#99000000"
+        android:shadowRadius="8"
+        android:textColor="@color/text"
+        android:textSize="30sp" />
+
+    <LinearLayout
+        android:id="@+id/idle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="56dp"
+        android:layout_marginBottom="44dp"
+        android:alpha="0"
+        android:orientation="vertical">
+
+        <TextClock
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-light"
+            android:format12Hour="H:mm"
+            android:format24Hour="H:mm"
+            android:shadowColor="#AA000000"
+            android:shadowRadius="12"
+            android:textColor="@color/text"
+            android:textSize="84sp" />
+
+        <TextClock
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:format12Hour="EEEE d 'de' MMMM"
+            android:format24Hour="EEEE d 'de' MMMM"
+            android:shadowColor="#AA000000"
+            android:shadowRadius="10"
+            android:textColor="@color/text_dim"
+            android:textSize="22sp" />
+    </LinearLayout>
+</FrameLayout>
