@@ -25,7 +25,12 @@ data class CalEvent(
     val date: LocalDate,
     /** null for all-day events. */
     val time: LocalDateTime?,
-)
+    /** First and last day of the whole event (the same as [date] for one-day events). */
+    val first: LocalDate = date,
+    val last: LocalDate = date,
+) {
+    val multiDay get() = last > first
+}
 
 /**
  * Minimal iCalendar (.ics) reader: single and recurring events (DAILY/WEEKLY/
@@ -174,7 +179,8 @@ object CalendarFeed {
                 for (d in 0 until days) {
                     val date = w.date.plusDays(d)
                     if (date < from || date > to) continue
-                    out += CalEvent(title, src.name, src.color, date, if (d == 0L) w.time else null)
+                    out += CalEvent(title, src.name, src.color, date, if (d == 0L) w.time else null,
+                        w.date, w.date.plusDays(days - 1))
                 }
             }
 

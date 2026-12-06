@@ -39,17 +39,19 @@
         android:background="@drawable/calendar_bg"
         android:orientation="vertical"
         android:paddingStart="40dp"
-        android:paddingTop="28dp"
+        android:paddingTop="24dp"
         android:paddingEnd="40dp"
-        android:paddingBottom="52dp"
+        android:paddingBottom="50dp"
         android:visibility="gone">
 
         <LinearLayout
             android:id="@+id/weekBox"
             android:layout_width="match_parent"
-            android:layout_height="178dp"
-            android:layout_marginStart="300dp"
-            android:layout_marginEnd="64dp"
+            android:layout_height="128dp"
+            android:layout_marginStart="250dp"
+            android:layout_marginEnd="60dp"
+            android:background="@drawable/week_divider"
+            android:paddingStart="24dp"
             android:orientation="vertical" />
 
         <TextView
@@ -130,12 +132,33 @@
             android:orientation="vertical">
 
             <LinearLayout
-                android:id="@+id/tabs"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="40dp"
                 android:layout_marginBottom="4dp"
-                android:orientation="horizontal" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/tabs"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="40dp"
+                    android:orientation="horizontal" />
+
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <!-- calendar color key, only while the calendar shows -->
+                <LinearLayout
+                    android:id="@+id/legend"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="40dp"
+                    android:orientation="vertical"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/appsRow"

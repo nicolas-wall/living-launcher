@@ -55,14 +55,6 @@ class Config(context: Context) {
         save()
     }
 
-    /** Home background: "photos" (slideshow) or "calendar" (family calendar). */
-    var homeMode: String
-        get() = json.optString("homeMode", "photos")
-        set(v) {
-            json.put("homeMode", v)
-            save()
-        }
-
     /** Calendars for the calendar mode: [{name, url, color}]. The URLs are secret; they stay on the TV. */
     val calendars: List<CalendarSource>
         get() {

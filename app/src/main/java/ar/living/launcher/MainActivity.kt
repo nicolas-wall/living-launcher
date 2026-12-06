@@ -47,6 +47,10 @@ class MainActivity : Activity() {
     private lateinit var board: CalendarBoard
     private var calendarAt = 0L
     private var calendarDay: java.time.LocalDate? = null
+    /** The "Calendario" tab is selected: the family calendar replaces the photos. */
+    private var calendarTab = false
+    private lateinit var legend: LinearLayout
+    private lateinit var clockView: TextView
     private lateinit var dateView: TextView
     private lateinit var weatherView: TextView
     private lateinit var weatherDetail: TextView
@@ -103,6 +107,8 @@ class MainActivity : Activity() {
         scrim = findViewById(R.id.scrim)
         calendarLayer = findViewById(R.id.calendarLayer)
         board = CalendarBoard(calendarLayer)
+        legend = findViewById(R.id.legend)
+        clockView = findViewById(R.id.clock)
         dateView = findViewById(R.id.date)
         weatherView = findViewById(R.id.weather)
         weatherDetail = findViewById(R.id.weatherDetail)
@@ -157,6 +163,9 @@ class MainActivity : Activity() {
         cfg.reload()
         setIdle(false, animate = false)
         refreshInputs()
+        // Home always opens on the photos, with the first app tab selected.
+        calendarTab = false
+        category = null
         refreshApps()
         applyMode()
         handler.removeCallbacks(ticker)
@@ -215,9 +224,7 @@ class MainActivity : Activity() {
             toast("Calendario agregado")
         }
         if (intent?.hasExtra("calClear") == true) cfg.clearCalendars()
-        // --es mode calendar | photos
-        intent?.getStringExtra("mode")?.let { cfg.homeMode = it }
-        if (intent?.extras != null && ::calendarLayer.isInitialized) applyMode()
+        if ((calUrl != null || intent?.hasExtra("calClear") == true) && ::calendarLayer.isInitialized) buildTabs()
     }
 
     @Deprecated("Deprecated in Java")
@@ -263,18 +270,73 @@ class MainActivity : Activity() {
 
     // ---------- photos or family calendar ----------
 
-    private val isCalendar get() = cfg.homeMode == "calendar"
+    private val isCalendar get() = calendarTab
 
     private fun applyMode() {
         if (isCalendar) {
             slideshow.stop()
             calendarLayer.visibility = View.VISIBLE
             scrim.visibility = View.GONE
-            refreshCalendar()
+            setInfoCompact(true)
+            buildLegend()
+            legend.visibility = View.VISIBLE
+            if (calendarDay != java.time.LocalDate.now() || System.currentTimeMillis() - calendarAt > CALENDAR_EVERY_MS) {
+                refreshCalendar()
+            }
         } else {
             calendarLayer.visibility = View.GONE
             scrim.visibility = View.VISIBLE
+            legend.visibility = View.GONE
+            setInfoCompact(false)
             slideshow.start()
+        }
+    }
+
+    /**
+     * Clock, date and weather: the same (small) size on every tab; over the calendar
+     * the column is narrow, so long weather text is cut to one line there.
+     */
+    private fun setInfoCompact(compact: Boolean) {
+        val d = resources.displayMetrics.density
+        clockView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 46f)
+        dateView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
+        weatherView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
+        weatherDetail.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+        val maxW = if (compact) (196 * d).toInt() else Int.MAX_VALUE
+        listOf(weatherView, weatherDetail, dateView).forEach {
+            it.maxWidth = maxW
+            it.isSingleLine = true
+            it.ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        (weatherView.layoutParams as ViewGroup.MarginLayoutParams).topMargin = (4 * d).toInt()
+        weatherView.requestLayout()
+    }
+
+    /** Color key next to the tabs: which calendar each color is. */
+    private fun buildLegend() {
+        legend.removeAllViews()
+        val d = resources.displayMetrics.density
+        cfg.calendars.chunked(4).forEach { rowCals ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            rowCals.forEach { c ->
+                val tv = TextView(this).apply {
+                    text = c.name
+                    setTextColor(0xD9FFFFFF.toInt())
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10f)
+                    includeFontPadding = false
+                    setShadowLayer(6f, 0f, 0f, 0x99000000.toInt())
+                    compoundDrawablePadding = (4 * d).toInt()
+                    val dot = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(c.color)
+                        setBounds(0, 0, (7 * d).toInt(), (7 * d).toInt())
+                    }
+                    setCompoundDrawablesRelative(dot, null, null, null)
+                    setPadding(0, (1 * d).toInt(), (12 * d).toInt(), (1 * d).toInt())
+                }
+                row.addView(tv)
+            }
+            legend.addView(row)
         }
     }
 
@@ -291,7 +353,7 @@ class MainActivity : Activity() {
         io.execute {
             val events = CalendarFeed.load(this, sources, from, to)
             Log.i(TAG, "calendar: ${events.size} events in $from..$to from ${sources.size} calendars")
-            handler.post { if (isCalendar) board.render(today, events, configured = true) }
+            handler.post { board.render(today, events, configured = true) }
         }
     }
 
@@ -356,7 +418,7 @@ class MainActivity : Activity() {
             inputs.forEach { entries += PanelEntry.Input(it) }
         }
         entries += PanelEntry.Header("Ajustes")
-        entries += PanelEntry.Action(ACT_LAUNCHER, "Fondo, clima y launcher", "Fotos o calendario, ciudad, ocultos", R.drawable.ic_tune)
+        entries += PanelEntry.Action(ACT_LAUNCHER, "Fondo, clima y launcher", "Fotos, ciudad, ocultos", R.drawable.ic_tune)
         entries += PanelEntry.Action(ACT_NETWORK, "Red e Internet", null, R.drawable.ic_wifi)
         entries += PanelEntry.Action(ACT_SETTINGS, "Ajustes de la tele", null, R.drawable.ic_settings)
         panelAdapter.items = entries
@@ -382,7 +444,7 @@ class MainActivity : Activity() {
             tv.isSelected = c == category
             // Like Android TV: moving onto a tab switches the carousel.
             tv.setOnFocusChangeListener { _, has ->
-                if (has && category != c) selectCategory(c)
+                if (has && (category != c || calendarTab)) selectCategory(c)
             }
             tv.setOnClickListener { focusApps(0) }
             tv.setOnKeyListener { _, k, e ->
@@ -394,6 +456,27 @@ class MainActivity : Activity() {
             }
             tabs.addView(tv)
         }
+        if (cfg.calendars.isNotEmpty()) {
+            val tv = layoutInflater.inflate(R.layout.item_tab, tabs, false) as TextView
+            tv.text = "Calendario"
+            tv.tag = CALENDAR_TAG
+            tv.isSelected = calendarTab
+            tv.setOnFocusChangeListener { _, has -> if (has && !calendarTab) selectCalendar() }
+            // OK: back to this week.
+            tv.setOnClickListener { board.scrollTo(0) }
+            tv.setOnKeyListener { _, k, e ->
+                if (e.action != KeyEvent.ACTION_DOWN) false else when (k) {
+                    // DOWN / UP move the calendar a week; UP on this week goes to the gear.
+                    KeyEvent.KEYCODE_DPAD_DOWN -> { board.scroll(1); true }
+                    KeyEvent.KEYCODE_DPAD_UP -> { if (!board.scroll(-1)) gear.requestFocus(); true }
+                    else -> false
+                }
+            }
+            tabs.addView(tv)
+        } else if (calendarTab) {
+            calendarTab = false
+            applyMode()
+        }
         if (hadFocus) focusTabs()
     }
 
@@ -401,6 +484,18 @@ class MainActivity : Activity() {
         category = c
         for (i in 0 until tabs.childCount) tabs.getChildAt(i).let { it.isSelected = it.tag == c }
         applyCategory()
+        if (calendarTab) {
+            calendarTab = false
+            applyMode()
+        }
+    }
+
+    private fun selectCalendar() {
+        calendarTab = true
+        for (i in 0 until tabs.childCount) tabs.getChildAt(i).let { it.isSelected = it.tag == CALENDAR_TAG }
+        appsAdapter.items = emptyList()
+        board.scrollTo(0)
+        applyMode()
     }
 
     /** From the ends of the carousel, go on to the next/previous category, wrapping around. */
@@ -606,7 +701,6 @@ class MainActivity : Activity() {
             "Álbum de Google Fotos (link compartido)",
             "Recargar fotos",
             "Ciudad del clima: ${cfg.weatherPlace.name}",
-            if (isCalendar) "Pantalla: calendario (cambiar a fotos)" else "Pantalla: fotos (cambiar a calendario)",
             "Mostrar entradas ocultas",
             "Mostrar apps ocultas",
         )
@@ -617,9 +711,8 @@ class MainActivity : Activity() {
                 }
                 1 -> { PhotoSource.clearCache(this); slideshow.restart(); toast("Recargando fotos") }
                 2 -> prompt("Ciudad", cfg.weatherPlace.name) { setCity(it) }
-                3 -> { cfg.homeMode = if (isCalendar) "photos" else "calendar"; applyMode() }
-                4 -> { cfg.setList(Config.HIDDEN_INPUTS, emptyList()); refreshInputs() }
-                5 -> { cfg.setList(Config.HIDDEN_APPS, emptyList()); refreshApps() }
+                3 -> { cfg.setList(Config.HIDDEN_INPUTS, emptyList()); refreshInputs() }
+                4 -> { cfg.setList(Config.HIDDEN_APPS, emptyList()); refreshApps() }
             }
         }.show()
     }
@@ -648,6 +741,7 @@ class MainActivity : Activity() {
         private const val WEATHER_EVERY_MS = 30 * 60_000L
         private const val CAROUSEL_HIDE_MS = 5_000L
         private const val CALENDAR_EVERY_MS = 15 * 60_000L
+        private const val CALENDAR_TAG = "calendar"
         private const val ACT_LAUNCHER = "launcher"
         private const val ACT_NETWORK = "network"
         private const val ACT_SETTINGS = "settings"

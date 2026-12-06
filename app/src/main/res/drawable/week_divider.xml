@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Thin vertical line on the left of "Esta semana", apart from the clock and weather. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="2dp" android:gravity="start|fill_vertical" android:top="4dp" android:bottom="4dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="1dp" />
+            <solid android:color="#40FFFFFF" />
+        </shape>
+    </item>
+</layer-list>
