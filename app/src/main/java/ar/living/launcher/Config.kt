@@ -40,6 +40,21 @@ class Config(context: Context) {
             save()
         }
 
+    /** Where the weather is for. Defaults to Buenos Aires; change it from the launcher menu. */
+    val weatherPlace: Place
+        get() = Place(
+            json.optDouble("weatherLat", -34.6037),
+            json.optDouble("weatherLon", -58.3816),
+            json.optString("weatherCity").ifBlank { "Buenos Aires" },
+        )
+
+    fun setWeatherPlace(p: Place) {
+        json.put("weatherLat", p.lat)
+        json.put("weatherLon", p.lon)
+        json.put("weatherCity", p.name)
+        save()
+    }
+
     val photoIntervalSec: Int get() = json.optInt("photoIntervalSec", 30).coerceAtLeast(5)
     val idleMinutes: Int get() = json.optInt("idleMinutes", 2).coerceAtLeast(1)
 
