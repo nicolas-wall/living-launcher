@@ -93,7 +93,8 @@ class MainActivity : Activity() {
         panelList.itemAnimator = null
         appsRow.itemAnimator = null
 
-        slideshow = Slideshow(findViewById<ImageView>(R.id.bgA), findViewById(R.id.bgB), this, cfg)
+        // Narrow photos are centered in the area left of the panel (left two thirds).
+        slideshow = Slideshow(findViewById<ImageView>(R.id.bgA), findViewById(R.id.bgB), this, cfg, centerX = 0.33f)
 
         (getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager)?.registerCallback(tvCallback, handler)
         registerReceiver(packageReceiver, IntentFilter().apply {

@@ -5,6 +5,9 @@ import android.animation.PropertyValuesHolder
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -88,7 +91,7 @@ object PhotoSource {
     }
 
     /** Blocking: call off the main thread. */
-    fun loadBitmap(src: String, reqW: Int, reqH: Int): Bitmap? = try {
+    fun loadBitmap(src: String, reqW: Int, reqH: Int, centerX: Float = 0.5f): Bitmap? = try {
         val bytes = if (src.startsWith("http")) download(src) else File(src).readBytes()
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -98,10 +101,87 @@ object PhotoSource {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.RGB_565
         }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.let { fitScreen(it, reqW, reqH, centerX) }
     } catch (e: Exception) {
         Log.w(TAG, "load failed: $src", e)
         null
+    }
+
+    /**
+     * Photos much narrower than the screen (portrait, square, 4:3) would lose a lot
+     * when cropped. Show them whole instead, over a blurred, darkened copy of
+     * themselves that fills the sides. [centerX] (0..1) is where the photo is
+     * centered horizontally, so it can sit in the part of the screen left free.
+     */
+    private fun fitScreen(src: Bitmap, w: Int, h: Int, centerX: Float): Bitmap {
+        val screen = w.toFloat() / h
+        val aspect = src.width.toFloat() / src.height
+        if (aspect >= screen * 0.85f) return src
+
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+        // Background: tiny center-cropped copy, box-blurred, stretched to the screen.
+        val smallW = 96
+        val smallH = (smallW / screen).toInt()
+        val crop = cropRect(src.width, src.height, screen)
+        val small = Bitmap.createBitmap(smallW, smallH, Bitmap.Config.ARGB_8888)
+        Canvas(small).drawBitmap(src, crop, Rect(0, 0, smallW, smallH), paint)
+        boxBlur(small, 3, 3)
+        canvas.drawBitmap(small, null, Rect(0, 0, w, h), paint)
+        small.recycle()
+        canvas.drawColor(0x66000000)
+
+        // Foreground: the whole photo, fit to the screen height.
+        val fh = h
+        val fw = (h * aspect).toInt()
+        val left = (w * centerX - fw / 2f).toInt().coerceIn(0, maxOf(0, w - fw))
+        canvas.drawBitmap(src, null, Rect(left, 0, left + fw, fh), paint)
+        src.recycle()
+        return out
+    }
+
+    /** Largest rect of [ratio] (w/h) centered in a w x h image. */
+    private fun cropRect(w: Int, h: Int, ratio: Float): Rect {
+        return if (w.toFloat() / h > ratio) {
+            val cw = (h * ratio).toInt()
+            Rect((w - cw) / 2, 0, (w + cw) / 2, h)
+        } else {
+            val ch = (w / ratio).toInt()
+            Rect(0, (h - ch) / 2, w, (h + ch) / 2)
+        }
+    }
+
+    /** Simple separable box blur, repeated [passes] times (approximates a gaussian). */
+    private fun boxBlur(bmp: Bitmap, radius: Int, passes: Int) {
+        val w = bmp.width
+        val h = bmp.height
+        val px = IntArray(w * h)
+        val tmp = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+        repeat(passes) {
+            blurLine(px, tmp, w, h, radius, horizontal = true)
+            blurLine(tmp, px, w, h, radius, horizontal = false)
+        }
+        bmp.setPixels(px, 0, w, 0, 0, w, h)
+    }
+
+    private fun blurLine(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+        val lines = if (horizontal) h else w
+        val len = if (horizontal) w else h
+        for (line in 0 until lines) {
+            for (i in 0 until len) {
+                var a = 0; var rr = 0; var g = 0; var b = 0; var n = 0
+                for (k in -r..r) {
+                    val j = (i + k).coerceIn(0, len - 1)
+                    val c = src[if (horizontal) line * w + j else j * w + line]
+                    a += c ushr 24; rr += (c shr 16) and 0xFF; g += (c shr 8) and 0xFF; b += c and 0xFF; n++
+                }
+                dst[if (horizontal) line * w + i else i * w + line] =
+                    ((a / n) shl 24) or ((rr / n) shl 16) or ((g / n) shl 8) or (b / n)
+            }
+        }
     }
 }
 
@@ -111,6 +191,8 @@ class Slideshow(
     private val b: ImageView,
     context: Context,
     private val cfg: Config,
+    /** Horizontal center (0..1) for photos narrower than the screen. */
+    private val centerX: Float = 0.5f,
 ) {
     private val ctx = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -154,7 +236,7 @@ class Slideshow(
         val w = a.width.takeIf { it > 0 } ?: 1920
         val h = a.height.takeIf { it > 0 } ?: 1080
         io.execute {
-            val bmp = PhotoSource.loadBitmap(src, w, h)
+            val bmp = PhotoSource.loadBitmap(src, w, h, centerX)
             main.post {
                 if (!running || gen != generation) return@post
                 if (bmp != null) show(bmp)
