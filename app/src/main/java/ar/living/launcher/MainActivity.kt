@@ -59,7 +59,8 @@ class MainActivity : Activity() {
     private var allApps: List<AppItem> = emptyList()
     /** Selected app tab. */
     private var category: AppCategory? = null
-    private var carouselShown = true
+    /** The carousel starts hidden (below the screen edge); only the tabs show. */
+    private var carouselShown = false
     /** True from onResume until the first key: the start position (tabs) must win. */
     private var freshStart = false
     private var categories: List<AppCategory> = emptyList()
@@ -121,6 +122,11 @@ class MainActivity : Activity() {
         panelList.itemAnimator = null
         appsRow.itemAnimator = null
 
+        // Start with the carousel pushed below the screen edge.
+        appsBlock.post {
+            if (!carouselShown) appsBlock.translationY = appsRow.height.toFloat()
+            appsRow.alpha = if (carouselShown) 1f else 0f
+        }
         appsRow.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             showCarousel(now != null && isInside(now, appsRow))
             if (now != null) Log.d(TAG, "focus -> " + ((now as? TextView)?.text ?: now.contentDescription ?: now.javaClass.simpleName))
@@ -164,7 +170,10 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // When the window gets focus Android may hand it to the first app card; put it back on the tabs.
-        if (hasFocus && freshStart) appsRow.post { if (freshStart) focusFirst() }
+        if (hasFocus && freshStart) {
+            focusFirst()
+            appsRow.postDelayed({ if (freshStart) focusFirst() }, 300)
+        }
     }
 
     override fun onPause() {
@@ -480,7 +489,8 @@ class MainActivity : Activity() {
     }
 
     private fun focusTabs() {
-        (0 until tabs.childCount).map { tabs.getChildAt(it) }.firstOrNull { it.isSelected }?.requestFocus()
+        val tab = (0 until tabs.childCount).map { tabs.getChildAt(it) }.firstOrNull { it.isSelected }
+        if (tab?.requestFocus() != true) showCarousel(false)
     }
 
     private fun focusApps(pos: Int = appsAdapter.lastFocused) {

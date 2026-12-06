@@ -47,7 +47,7 @@
         <LinearLayout
             android:id="@+id/weekBox"
             android:layout_width="match_parent"
-            android:layout_height="196dp"
+            android:layout_height="178dp"
             android:layout_marginStart="300dp"
             android:layout_marginEnd="64dp"
             android:orientation="vertical" />

@@ -31,7 +31,6 @@ class CalendarBoard(root: View) {
     companion object {
         const val WEEK_DAYS = 7L
         private const val WEEK_LINES_PER_COLUMN = 8
-        private const val CELL_EVENTS = 2
         private const val ACCENT = 0xFF7FB2FF.toInt()
     }
 
@@ -68,8 +67,8 @@ class CalendarBoard(root: View) {
             return
         }
 
-        // Lines: a header per day that has events (today always), then its events.
-        val lines = mutableListOf<View>()
+        // Groups: a header per day that has events (today always), then its events.
+        val groups = mutableListOf<MutableList<View>>()
         for (i in 0 until WEEK_DAYS) {
             val day = today.plusDays(i)
             val dayEvents = events.filter { it.date == day }
@@ -79,19 +78,29 @@ class CalendarBoard(root: View) {
                 1L -> "Mañana"
                 else -> day.dayOfWeek.getDisplayName(TextStyle.FULL, es).replaceFirstChar { it.uppercase() }
             }
-            lines += text("$name ${day.dayOfMonth}", 14f, if (i == 0L) ACCENT else 0xFFFFFFFF.toInt(), bold = true).apply {
+            val g = mutableListOf<View>()
+            g += text("$name ${day.dayOfMonth}", 14f, if (i == 0L) ACCENT else 0xFFFFFFFF.toInt(), bold = true).apply {
                 setPadding(0, dp(4), 0, dp(1))
             }
-            if (dayEvents.isEmpty()) lines += text("Sin eventos", 13f, 0x80FFFFFF.toInt())
-            dayEvents.forEach { lines += eventLine(it, 13f, withTime = true) }
-        }
-        if (lines.size == 2 && events.none { it.date >= today && it.date < today.plusDays(WEEK_DAYS) }) {
-            lines += text("Nada más en los próximos días.", 13f, 0x80FFFFFF.toInt())
+            if (dayEvents.isEmpty()) g += text("Sin eventos", 13f, 0x80FFFFFF.toInt())
+            dayEvents.forEach { g += eventLine(it, 13f, withTime = true) }
+            groups += g
         }
 
-        // Two columns, filled top to bottom.
+        // Two columns, filled top to bottom; a day is never split between columns.
+        val columns = listOf(mutableListOf<View>(), mutableListOf())
+        var c = 0
+        for (g in groups) {
+            if (columns[c].isNotEmpty() && columns[c].size + g.size > WEEK_LINES_PER_COLUMN) c++
+            if (c > 1) break
+            val room = WEEK_LINES_PER_COLUMN - columns[c].size
+            if (g.size > room) {
+                columns[c] += g.take(room - 1)
+                columns[c] += text("+${g.size - room} más", 12f, 0x99FFFFFF.toInt())
+            } else columns[c] += g
+        }
         val cols = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        lines.chunked(WEEK_LINES_PER_COLUMN).take(2).forEach { chunk ->
+        columns.filter { it.isNotEmpty() }.forEach { chunk ->
             val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
             chunk.forEach { col.addView(it) }
             cols.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -128,11 +137,12 @@ class CalendarBoard(root: View) {
         val (start, end) = grid(today)
         val weeks = (ChronoUnit.DAYS.between(start, end) + 1) / 7
         val byDay = events.groupBy { it.date }
+        val perCell = if (weeks >= 6) 1 else 2
         for (w in 0 until weeks) {
             val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
             for (d in 0 until 7L) {
                 val day = start.plusDays(w * 7 + d)
-                row.addView(cell(day, today, byDay[day].orEmpty()),
+                row.addView(cell(day, today, byDay[day].orEmpty(), perCell),
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
                         setMargins(dp(2), dp(2), dp(2), dp(2))
                     })
@@ -141,21 +151,23 @@ class CalendarBoard(root: View) {
         }
     }
 
-    private fun cell(day: LocalDate, today: LocalDate, events: List<CalEvent>): View {
+    private fun cell(day: LocalDate, today: LocalDate, events: List<CalEvent>, perCell: Int): View {
         val inMonth = day.month == today.month
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), dp(3), dp(6), dp(2))
+            setPadding(dp(6), dp(2), dp(6), 0)
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 setColor(if (day == today) 0x337FB2FF else if (inMonth) 0x1AFFFFFF else 0x08FFFFFF)
             }
             alpha = if (inMonth) 1f else 0.45f
         }
-        val num = text(day.dayOfMonth.toString(), 12f, if (day == today) ACCENT else 0xFFFFFFFF.toInt(), bold = day == today)
-        box.addView(num)
-        events.take(CELL_EVENTS).forEach { box.addView(eventLine(it, 10f, withTime = false)) }
-        if (events.size > CELL_EVENTS) box.addView(text("+${events.size - CELL_EVENTS} más", 10f, 0x99FFFFFF.toInt()))
+        val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        top.addView(text(day.dayOfMonth.toString(), 12f, if (day == today) ACCENT else 0xFFFFFFFF.toInt(), bold = day == today),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (events.size > perCell) top.addView(text("+${events.size - perCell}", 11f, 0xB3FFFFFF.toInt()))
+        box.addView(top)
+        events.take(perCell).forEach { box.addView(eventLine(it, 10f, withTime = false)) }
         return box
     }
 
@@ -168,6 +180,8 @@ class CalendarBoard(root: View) {
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         gravity = Gravity.CENTER_VERTICAL
+        includeFontPadding = false
+        setPadding(0, dp(1), 0, dp(1))
         if (bold) typeface = Typeface.DEFAULT_BOLD
         setShadowLayer(6f, 0f, 0f, 0x99000000.toInt())
     }

@@ -212,11 +212,15 @@ object CalendarFeed {
 
         when (freq) {
             "WEEKLY" -> {
-                val days = if (byDay.isEmpty()) listOf(start.date.dayOfWeek) else byDay.mapNotNull { dow(it.takeLast(2)) }
-                var weekStart = start.date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                // Weeks start on WKST (Google uses SU or MO); it matters for INTERVAL=2.
+                val wkst = r["WKST"]?.let { dow(it) } ?: DayOfWeek.MONDAY
+                fun offset(d: DayOfWeek) = ((d.value - wkst.value + 7) % 7).toLong()
+                val days = (if (byDay.isEmpty()) listOf(start.date.dayOfWeek) else byDay.mapNotNull { dow(it.takeLast(2)) })
+                    .sortedBy { offset(it) }
+                var weekStart = start.date.with(TemporalAdjusters.previousOrSame(wkst))
                 while (weekStart <= to && guard++ < 3000) {
-                    for (dw in days.sorted()) {
-                        val d = weekStart.plusDays((dw.value - 1).toLong())
+                    for (dw in days) {
+                        val d = weekStart.plusDays(offset(dw))
                         if (d < start.date) continue
                         if (!ok(d) || d > to) return@sequence
                         emitted++
