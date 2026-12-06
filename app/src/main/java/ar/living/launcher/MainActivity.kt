@@ -19,28 +19,45 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
 
     private lateinit var cfg: Config
     private lateinit var slideshow: Slideshow
-    private lateinit var inputsAdapter: InputsAdapter
+    private lateinit var panelAdapter: PanelAdapter
     private lateinit var appsAdapter: AppsAdapter
-    private lateinit var inputsRow: RecyclerView
+    private lateinit var panelList: RecyclerView
     private lateinit var appsRow: RecyclerView
-    private lateinit var content: View
-    private lateinit var clock: View
+    private lateinit var panel: View
+    private lateinit var appsBlock: View
     private lateinit var scrim: View
-    private lateinit var idleView: View
+    private lateinit var dateView: TextView
+    private lateinit var weatherView: TextView
+    private lateinit var weatherDetail: TextView
 
     private val handler = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
     private var idle = false
     private var swallowNextUp = false
+    private var inputs: List<InputItem> = emptyList()
+    private var weatherAt = 0L
     private val goIdle = Runnable { setIdle(true) }
     private val refreshInputsSoon = Runnable { refreshInputs() }
+    private val ticker = object : Runnable {
+        override fun run() {
+            updateDate()
+            if (System.currentTimeMillis() - weatherAt > WEATHER_EVERY_MS) refreshWeather()
+            handler.postDelayed(this, 60_000)
+        }
+    }
 
     private val tvCallback = object : TvInputManager.TvInputCallback() {
         override fun onInputStateChanged(inputId: String, state: Int) = scheduleInputRefresh()
@@ -58,20 +75,22 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
         cfg = Config(this)
 
-        content = findViewById(R.id.content)
-        clock = findViewById(R.id.clock)
+        panel = findViewById(R.id.panel)
+        appsBlock = findViewById(R.id.appsBlock)
         scrim = findViewById(R.id.scrim)
-        idleView = findViewById(R.id.idle)
-        inputsRow = findViewById(R.id.inputsRow)
+        dateView = findViewById(R.id.date)
+        weatherView = findViewById(R.id.weather)
+        weatherDetail = findViewById(R.id.weatherDetail)
+        panelList = findViewById(R.id.panelList)
         appsRow = findViewById(R.id.appsRow)
 
-        inputsAdapter = InputsAdapter(::openInput, ::inputMenu)
-        appsAdapter = AppsAdapter(::openApp, ::appMenu)
-        inputsRow.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
+        panelAdapter = PanelAdapter(::openInput, ::inputMenu, ::panelAction, onLeft = ::focusApps)
+        appsAdapter = AppsAdapter(::openApp, ::appMenu, onUp = ::focusPanel)
+        panelList.layoutManager = LinearLayoutManager(this)
         appsRow.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
-        inputsRow.adapter = inputsAdapter
+        panelList.adapter = panelAdapter
         appsRow.adapter = appsAdapter
-        inputsRow.itemAnimator = null
+        panelList.itemAnimator = null
         appsRow.itemAnimator = null
 
         slideshow = Slideshow(findViewById<ImageView>(R.id.bgA), findViewById(R.id.bgB), this, cfg)
@@ -91,6 +110,7 @@ class MainActivity : Activity() {
         (getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager)?.unregisterCallback(tvCallback)
         unregisterReceiver(packageReceiver)
         slideshow.stop()
+        io.shutdown()
         super.onDestroy()
     }
 
@@ -101,11 +121,14 @@ class MainActivity : Activity() {
         refreshInputs()
         refreshApps()
         slideshow.start()
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
         if (currentFocus == null) focusFirst()
     }
 
     override fun onPause() {
         handler.removeCallbacks(goIdle)
+        handler.removeCallbacks(ticker)
         slideshow.stop()
         super.onPause()
     }
@@ -120,18 +143,21 @@ class MainActivity : Activity() {
     /**
      * Remote configuration from a PC, e.g.:
      *   adb shell am start -n ar.living.launcher/.MainActivity --es album "https://photos.app.goo.gl/..."
+     *   adb shell am start -n ar.living.launcher/.MainActivity --es city "Rosario"
      */
     private fun handleIntent(intent: Intent?) {
-        val album = intent?.getStringExtra("album") ?: return
-        cfg.albumUrl = album
-        PhotoSource.clearCache(this)
-        slideshow.restart()
-        toast("Álbum configurado")
+        intent?.getStringExtra("album")?.let {
+            cfg.albumUrl = it
+            PhotoSource.clearCache(this)
+            slideshow.restart()
+            toast("Álbum configurado")
+        }
+        intent?.getStringExtra("city")?.let { setCity(it) }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        // This is the home screen: BACK just returns focus to the first card.
+        // This is the home screen: BACK just returns focus to the first item.
         focusFirst()
     }
 
@@ -156,14 +182,54 @@ class MainActivity : Activity() {
         handler.postDelayed(goIdle, cfg.idleMinutes * 60_000L)
     }
 
+    /** Idle: hide the panel and the carousel, keep clock, date and weather over the photo. */
     private fun setIdle(on: Boolean, animate: Boolean = true) {
         idle = on
         val d = if (animate) 900L else 0L
-        content.animate().alpha(if (on) 0f else 1f).setDuration(d).start()
-        clock.animate().alpha(if (on) 0f else 1f).setDuration(d).start()
-        scrim.animate().alpha(if (on) 0.35f else 1f).setDuration(d).start()
-        idleView.animate().alpha(if (on) 1f else 0f).setDuration(d).start()
+        panel.animate().alpha(if (on) 0f else 1f).setDuration(d).start()
+        appsBlock.animate().alpha(if (on) 0f else 1f).setDuration(d).start()
+        scrim.animate().alpha(if (on) 0.6f else 1f).setDuration(d).start()
         if (!on) resetIdleTimer()
+    }
+
+    // ---------- clock, date, weather ----------
+
+    private fun updateDate() {
+        val s = SimpleDateFormat("EEEE d 'de' MMMM", Locale("es", "AR")).format(Date())
+        dateView.text = s.replaceFirstChar { it.uppercase() }
+    }
+
+    private fun refreshWeather() {
+        val place = cfg.weatherPlace
+        io.execute {
+            val w = Weather.fetch(place.lat, place.lon)
+            handler.post {
+                if (w == null) {
+                    if (weatherAt == 0L) weatherView.text = ""
+                    return@post
+                }
+                weatherAt = System.currentTimeMillis()
+                val (emoji, text) = Weather.describe(w.code, w.isDay)
+                weatherView.text = "$emoji  ${w.temp}°  $text"
+                weatherDetail.text = "${place.name} · máx ${w.max}° · mín ${w.min}°"
+            }
+        }
+    }
+
+    private fun setCity(name: String) {
+        io.execute {
+            val p = Weather.geocode(name)
+            handler.post {
+                if (p == null) {
+                    toast("No encontré \"$name\"")
+                } else {
+                    cfg.setWeatherPlace(p)
+                    weatherAt = 0
+                    refreshWeather()
+                    toast("Clima de ${p.name}")
+                }
+            }
+        }
     }
 
     // ---------- data ----------
@@ -176,18 +242,47 @@ class MainActivity : Activity() {
     private fun refreshInputs() {
         val all = Inputs.list(this, cfg)
         all.forEach { Log.i(TAG, "input ${it.id} '${it.portLabel}' cec='${it.deviceName}' state=${Inputs.stateName(it.tvState)} active=${it.active}") }
-        inputsAdapter.items = all.filter { !it.hidden }
+        inputs = all.filter { !it.hidden }
+        rebuildPanel()
+    }
+
+    private fun rebuildPanel() {
+        val entries = mutableListOf<PanelEntry>()
+        if (inputs.isNotEmpty()) {
+            entries += PanelEntry.Header(getString(R.string.inputs))
+            inputs.forEach { entries += PanelEntry.Input(it) }
+        }
+        entries += PanelEntry.Header("Ajustes")
+        entries += PanelEntry.Action(ACT_LAUNCHER, "Fondo, clima y launcher", "Fotos, ciudad, ocultos", R.drawable.ic_tune)
+        entries += PanelEntry.Action(ACT_NETWORK, "Red e Internet", null, R.drawable.ic_wifi)
+        entries += PanelEntry.Action(ACT_SETTINGS, "Ajustes de la tele", null, R.drawable.ic_settings)
+        panelAdapter.items = entries
     }
 
     private fun refreshApps() {
-        val settings = AppItem(AppItem.SETTINGS_TILE, "Ajustes", null, null, Intent(Settings.ACTION_SETTINGS), false)
-        appsAdapter.items = Apps.list(this, cfg) + settings
+        appsAdapter.items = Apps.list(this, cfg)
     }
 
-    private fun focusFirst() {
-        val row = if (inputsAdapter.itemCount > 0) inputsRow else appsRow
-        row.scrollToPosition(0)
-        row.post { row.layoutManager?.findViewByPosition(0)?.requestFocus() }
+    // ---------- focus ----------
+
+    private fun focusFirst() = focusPanel(panelAdapter.firstFocusable())
+
+    private fun focusPanel() {
+        val last = panelAdapter.lastFocused
+        focusPanel(if (last >= 0 && last < panelAdapter.itemCount) last else panelAdapter.firstFocusable())
+    }
+
+    private fun focusPanel(pos: Int) = focusIn(panelList, pos)
+
+    private fun focusApps() {
+        if (appsAdapter.itemCount == 0) return
+        focusIn(appsRow, appsAdapter.lastFocused.coerceIn(0, appsAdapter.itemCount - 1))
+    }
+
+    private fun focusIn(list: RecyclerView, pos: Int) {
+        if (pos < 0) return
+        list.scrollToPosition(pos)
+        list.post { list.layoutManager?.findViewByPosition(pos)?.requestFocus() }
     }
 
     // ---------- actions ----------
@@ -212,6 +307,25 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             toast("No se pudo abrir ${item.label}")
         }
+    }
+
+    private fun panelAction(a: PanelEntry.Action) {
+        when (a.id) {
+            ACT_LAUNCHER -> launcherMenu()
+            ACT_NETWORK -> startFirst(Intent(Settings.ACTION_WIRELESS_SETTINGS), Intent(Settings.ACTION_WIFI_SETTINGS))
+            ACT_SETTINGS -> startFirst(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    private fun startFirst(vararg intents: Intent) {
+        for (i in intents) {
+            try {
+                startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (_: Exception) {
+            }
+        }
+        toast("No disponible en esta tele")
     }
 
     private fun inputMenu(item: InputItem) {
@@ -240,7 +354,6 @@ class MainActivity : Activity() {
     }
 
     private fun appMenu(item: AppItem) {
-        if (item.isSettingsTile) return launcherMenu()
         val options = arrayOf(
             if (item.favorite) "Quitar de favoritas" else "Mover al principio",
             "Ocultar",
@@ -259,19 +372,19 @@ class MainActivity : Activity() {
         val options = arrayOf(
             "Álbum de Google Fotos (link compartido)",
             "Recargar fotos",
+            "Ciudad del clima: ${cfg.weatherPlace.name}",
             "Mostrar entradas ocultas",
             "Mostrar apps ocultas",
-            "Ajustes de Android",
         )
-        dialog().setTitle("Launcher").setItems(options) { _, which ->
+        dialog().setTitle("Fondo, clima y launcher").setItems(options) { _, which ->
             when (which) {
                 0 -> prompt("Link del álbum compartido", cfg.albumUrl ?: "https://photos.app.goo.gl/") {
                     cfg.albumUrl = it; PhotoSource.clearCache(this); slideshow.restart()
                 }
                 1 -> { PhotoSource.clearCache(this); slideshow.restart(); toast("Recargando fotos") }
-                2 -> { cfg.setList(Config.HIDDEN_INPUTS, emptyList()); refreshInputs() }
-                3 -> { cfg.setList(Config.HIDDEN_APPS, emptyList()); refreshApps() }
-                4 -> startActivity(Intent(Settings.ACTION_SETTINGS))
+                2 -> prompt("Ciudad", cfg.weatherPlace.name) { setCity(it) }
+                3 -> { cfg.setList(Config.HIDDEN_INPUTS, emptyList()); refreshInputs() }
+                4 -> { cfg.setList(Config.HIDDEN_APPS, emptyList()); refreshApps() }
             }
         }.show()
     }
@@ -297,5 +410,9 @@ class MainActivity : Activity() {
 
     companion object {
         private const val TAG = "LivingLauncher"
+        private const val WEATHER_EVERY_MS = 30 * 60_000L
+        private const val ACT_LAUNCHER = "launcher"
+        private const val ACT_NETWORK = "network"
+        private const val ACT_SETTINGS = "settings"
     }
 }
