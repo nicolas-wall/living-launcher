@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Layout: the screen is split in thirds.
-  Left two thirds = the "center": clock, date and weather over the photo at the top,
-  the apps carousel at the bottom. Right third = a system-style panel with the
-  inputs and the settings.
+  Layout: clock, date and weather over the photo at the top left; app category
+  tabs and the apps carousel at the bottom. A gear at the top right opens a
+  system-style side panel with the inputs and the settings.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
@@ -32,111 +31,127 @@
         android:layout_height="match_parent"
         android:background="@drawable/scrim" />
 
+    <!-- center: clock, date and weather at the top; app tabs and carousel at the bottom -->
     <LinearLayout
+        android:id="@+id/center"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:clipChildren="false"
-        android:clipToPadding="false"
-        android:orientation="horizontal">
+        android:orientation="vertical"
+        android:paddingTop="30dp"
+        android:paddingBottom="26dp">
 
-        <!-- center: two thirds -->
         <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="2"
-            android:clipChildren="true"
-            android:clipToPadding="false"
-            android:orientation="vertical"
-            android:paddingTop="30dp"
-            android:paddingBottom="26dp">
+            android:id="@+id/info"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="48dp"
+            android:orientation="vertical">
 
-            <LinearLayout
-                android:id="@+id/info"
+            <TextClock
+                android:id="@+id/clock"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="48dp"
-                android:orientation="vertical">
+                android:fontFamily="sans-serif-light"
+                android:format12Hour="H:mm"
+                android:format24Hour="H:mm"
+                android:includeFontPadding="false"
+                android:shadowColor="#AA000000"
+                android:shadowRadius="12"
+                android:textColor="@color/text"
+                android:textSize="72sp" />
 
-                <TextClock
-                    android:id="@+id/clock"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-light"
-                    android:format12Hour="H:mm"
-                    android:format24Hour="H:mm"
-                    android:includeFontPadding="false"
-                    android:shadowColor="#AA000000"
-                    android:shadowRadius="12"
-                    android:textColor="@color/text"
-                    android:textSize="72sp" />
+            <TextView
+                android:id="@+id/date"
+                style="@style/InfoText"
+                android:layout_marginTop="2dp"
+                android:textSize="22sp" />
 
-                <TextView
-                    android:id="@+id/date"
-                    style="@style/InfoText"
-                    android:layout_marginTop="2dp"
-                    android:textSize="22sp" />
+            <TextView
+                android:id="@+id/weather"
+                style="@style/InfoText"
+                android:layout_marginTop="10dp"
+                android:textSize="22sp" />
 
-                <TextView
-                    android:id="@+id/weather"
-                    style="@style/InfoText"
-                    android:layout_marginTop="10dp"
-                    android:textSize="22sp" />
-
-                <TextView
-                    android:id="@+id/weatherDetail"
-                    style="@style/InfoText"
-                    android:textColor="@color/text_dim"
-                    android:textSize="15sp" />
-            </LinearLayout>
-
-            <Space
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
-
-            <LinearLayout
-                android:id="@+id/appsBlock"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                android:orientation="vertical">
-
-                <TextView
-                    style="@style/RowHeader"
-                    android:text="@string/apps" />
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/appsRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="116dp"
-                    android:clipChildren="false"
-                    android:clipToPadding="false"
-                    android:paddingStart="44dp"
-                    android:paddingEnd="28dp" />
-            </LinearLayout>
+            <TextView
+                android:id="@+id/weatherDetail"
+                style="@style/InfoText"
+                android:textColor="@color/text_dim"
+                android:textSize="15sp" />
         </LinearLayout>
 
-        <!-- system-style panel: one third -->
-        <FrameLayout
-            android:id="@+id/panel"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginTop="22dp"
-            android:layout_marginEnd="22dp"
-            android:layout_marginBottom="22dp"
-            android:layout_weight="1"
-            android:background="@drawable/panel_bg">
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <LinearLayout
+            android:id="@+id/appsBlock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/tabs"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="40dp"
+                android:layout_marginBottom="4dp"
+                android:orientation="horizontal" />
 
             <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/panelList"
+                android:id="@+id/appsRow"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
+                android:layout_height="116dp"
+                android:clipChildren="false"
                 android:clipToPadding="false"
-                android:paddingStart="10dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="10dp" />
-        </FrameLayout>
+                android:paddingStart="44dp"
+                android:paddingEnd="44dp" />
+        </LinearLayout>
     </LinearLayout>
+
+    <!-- gear: opens the side panel -->
+    <FrameLayout
+        android:id="@+id/gear"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="30dp"
+        android:layout_marginEnd="36dp"
+        android:background="@drawable/gear_bg"
+        android:contentDescription="Entradas y ajustes"
+        android:focusable="true">
+
+        <ImageView
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center"
+            android:duplicateParentState="true"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_settings"
+            android:tint="@color/row_text" />
+    </FrameLayout>
+
+    <!-- system-style side panel: inputs and settings, hidden until the gear opens it -->
+    <FrameLayout
+        android:id="@+id/panel"
+        android:layout_width="340dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:layout_marginTop="22dp"
+        android:layout_marginEnd="22dp"
+        android:layout_marginBottom="22dp"
+        android:background="@drawable/panel_bg"
+        android:elevation="16dp"
+        android:visibility="gone">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/panelList"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingStart="10dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="10dp" />
+    </FrameLayout>
 </FrameLayout>

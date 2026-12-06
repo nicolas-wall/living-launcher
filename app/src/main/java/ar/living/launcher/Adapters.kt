@@ -174,8 +174,12 @@ class AppsAdapter(
         val label: TextView = v.findViewById(R.id.label)
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-        VH(LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false))
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val v = LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false)
+        // Clip the banner to the card's rounded background so the focus ring sits on its edge.
+        v.clipToOutline = true
+        return VH(v)
+    }
 
     override fun getItemCount() = items.size
 
@@ -184,7 +188,6 @@ class AppsAdapter(
         if (item.banner != null) {
             h.banner.visibility = View.VISIBLE
             h.banner.setImageDrawable(item.banner)
-            h.banner.clipToOutline = true
             h.iconBox.visibility = View.GONE
         } else {
             h.banner.visibility = View.GONE

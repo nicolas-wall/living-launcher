@@ -68,6 +68,14 @@ class Config(context: Context) {
         save()
     }
 
+    /** Category chosen by hand for an app (AppCategory.key), or null for automatic. */
+    fun appCategory(pkg: String): String? = obj("appCategory").optString(pkg).ifBlank { null }
+
+    fun setAppCategory(pkg: String, key: String?) {
+        if (key == null) obj("appCategory").remove(pkg) else obj("appCategory").put(pkg, key)
+        save()
+    }
+
     /** "auto" (what the TV reports), "on" (always shown as active) or "off" (always dimmed). */
     fun inputMode(id: String): String = obj("inputMode").optString(id, "auto")
 

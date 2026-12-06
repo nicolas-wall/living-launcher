@@ -18,6 +18,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
@@ -37,6 +38,8 @@ class MainActivity : Activity() {
     private lateinit var panelList: RecyclerView
     private lateinit var appsRow: RecyclerView
     private lateinit var panel: View
+    private lateinit var gear: View
+    private lateinit var tabs: LinearLayout
     private lateinit var appsBlock: View
     private lateinit var scrim: View
     private lateinit var dateView: TextView
@@ -48,6 +51,11 @@ class MainActivity : Activity() {
     private var idle = false
     private var swallowNextUp = false
     private var inputs: List<InputItem> = emptyList()
+    private var allApps: List<AppItem> = emptyList()
+    /** Selected app tab. */
+    private var category: AppCategory? = null
+    private var carouselShown = true
+    private val panelOpen get() = panel.visibility == View.VISIBLE
     private var weatherAt = 0L
     private val goIdle = Runnable { setIdle(true) }
     private val refreshInputsSoon = Runnable { refreshInputs() }
@@ -76,6 +84,8 @@ class MainActivity : Activity() {
         cfg = Config(this)
 
         panel = findViewById(R.id.panel)
+        gear = findViewById(R.id.gear)
+        tabs = findViewById(R.id.tabs)
         appsBlock = findViewById(R.id.appsBlock)
         scrim = findViewById(R.id.scrim)
         dateView = findViewById(R.id.date)
@@ -84,8 +94,12 @@ class MainActivity : Activity() {
         panelList = findViewById(R.id.panelList)
         appsRow = findViewById(R.id.appsRow)
 
-        panelAdapter = PanelAdapter(::openInput, ::inputMenu, ::panelAction, onLeft = ::focusApps)
-        appsAdapter = AppsAdapter(::openApp, ::appMenu, onUp = ::focusPanel)
+        panelAdapter = PanelAdapter(::openInput, ::inputMenu, ::panelAction, onLeft = { closePanel() })
+        appsAdapter = AppsAdapter(::openApp, ::appMenu, onUp = ::focusTabs)
+        gear.setOnClickListener { openPanel() }
+        gear.setOnKeyListener { _, k, e ->
+            if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_DOWN) { focusTabs(); true } else false
+        }
         panelList.layoutManager = LinearLayoutManager(this)
         appsRow.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
         panelList.adapter = panelAdapter
@@ -93,8 +107,11 @@ class MainActivity : Activity() {
         panelList.itemAnimator = null
         appsRow.itemAnimator = null
 
-        // Narrow photos are centered in the area left of the panel (left two thirds).
-        slideshow = Slideshow(findViewById<ImageView>(R.id.bgA), findViewById(R.id.bgB), this, cfg, centerX = 0.33f)
+        appsRow.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            showCarousel(now != null && isInside(now, appsRow))
+            if (now != null) Log.d(TAG, "focus -> " + ((now as? TextView)?.text ?: now.contentDescription ?: now.javaClass.simpleName))
+        }
+        slideshow = Slideshow(findViewById<ImageView>(R.id.bgA), findViewById(R.id.bgB), this, cfg)
 
         (getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager)?.registerCallback(tvCallback, handler)
         registerReceiver(packageReceiver, IntentFilter().apply {
@@ -137,8 +154,11 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
-        // HOME pressed while already home: jump back to the first card.
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) focusFirst()
+        // HOME pressed while already home: close the panel and jump back to the first card.
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            closePanel(animate = false)
+            focusFirst()
+        }
     }
 
     /**
@@ -158,8 +178,8 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        // This is the home screen: BACK just returns focus to the first item.
-        focusFirst()
+        // This is the home screen: BACK closes the panel, or returns focus to the first app.
+        if (panelOpen) closePanel() else focusFirst()
     }
 
     // ---------- idle mode ----------
@@ -183,11 +203,12 @@ class MainActivity : Activity() {
         handler.postDelayed(goIdle, cfg.idleMinutes * 60_000L)
     }
 
-    /** Idle: hide the panel and the carousel, keep clock, date and weather over the photo. */
+    /** Idle: hide the panel, gear and carousel, keep clock, date and weather over the photo. */
     private fun setIdle(on: Boolean, animate: Boolean = true) {
         idle = on
         val d = if (animate) 900L else 0L
-        panel.animate().alpha(if (on) 0f else 1f).setDuration(d).start()
+        if (on) closePanel(animate = false)
+        gear.animate().alpha(if (on) 0f else 1f).setDuration(d).start()
         appsBlock.animate().alpha(if (on) 0f else 1f).setDuration(d).start()
         scrim.animate().alpha(if (on) 0.6f else 1f).setDuration(d).start()
         if (!on) resetIdleTimer()
@@ -261,23 +282,114 @@ class MainActivity : Activity() {
     }
 
     private fun refreshApps() {
-        appsAdapter.items = Apps.list(this, cfg)
+        allApps = Apps.list(this, cfg)
+        buildTabs()
+        applyCategory()
+    }
+
+    /** Tabs above the carousel: every category that has apps (Video first). */
+    private fun buildTabs() {
+        val cats = AppCategory.values().filter { c -> allApps.any { it.category == c } }
+        if (category !in cats) category = cats.firstOrNull()
+        val hadFocus = tabs.hasFocus()
+        tabs.removeAllViews()
+        for (c in cats) {
+            val tv = layoutInflater.inflate(R.layout.item_tab, tabs, false) as TextView
+            tv.text = c.label
+            tv.tag = c
+            tv.isSelected = c == category
+            // Like Android TV: moving onto a tab switches the carousel.
+            tv.setOnFocusChangeListener { _, has ->
+                if (has && category != c) {
+                    category = c
+                    for (i in 0 until tabs.childCount) tabs.getChildAt(i).let { it.isSelected = it.tag == c }
+                    applyCategory()
+                }
+            }
+            tv.setOnClickListener { focusApps(0) }
+            tv.setOnKeyListener { _, k, e ->
+                if (e.action != KeyEvent.ACTION_DOWN) false else when (k) {
+                    KeyEvent.KEYCODE_DPAD_DOWN -> { focusApps(0); true }
+                    KeyEvent.KEYCODE_DPAD_UP -> { gear.requestFocus(); true }
+                    else -> false
+                }
+            }
+            tabs.addView(tv)
+        }
+        if (hadFocus) focusTabs()
+    }
+
+    private fun applyCategory() {
+        appsAdapter.items = allApps.filter { it.category == category }
+        appsRow.scrollToPosition(0)
+    }
+
+    // ---------- side panel ----------
+
+    private fun openPanel() {
+        if (panelOpen) return
+        panel.visibility = View.VISIBLE
+        setBehindFocusable(false)
+        panel.alpha = 0f
+        panel.translationX = resources.displayMetrics.density * 80
+        panel.animate().alpha(1f).translationX(0f).setDuration(220).withEndAction(null).start()
+        focusIn(panelList, panelAdapter.firstFocusable())
+    }
+
+    private fun closePanel(animate: Boolean = true) {
+        if (!panelOpen) return
+        setBehindFocusable(true)
+        if (panel.hasFocus()) gear.requestFocus()
+        if (!animate) {
+            panel.visibility = View.GONE
+            return
+        }
+        panel.animate().alpha(0f).translationX(resources.displayMetrics.density * 80).setDuration(180)
+            .withEndAction { panel.visibility = View.GONE }.start()
+    }
+
+    /** While the panel is open, the D-pad must not wander to what is behind it. */
+    private fun setBehindFocusable(on: Boolean) {
+        gear.isFocusable = on
+        gear.animate().alpha(if (on) 1f else 0f).setDuration(150).start()
+        (appsBlock as LinearLayout).descendantFocusability =
+            if (on) android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS else android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
     }
 
     // ---------- focus ----------
 
-    private fun focusFirst() = focusPanel(panelAdapter.firstFocusable())
+    /** Start on the tabs: only they show at the bottom, the photo stays uncovered. */
+    private fun focusFirst() = focusTabs()
 
-    private fun focusPanel() {
-        val last = panelAdapter.lastFocused
-        focusPanel(if (last >= 0 && last < panelAdapter.itemCount) last else panelAdapter.firstFocusable())
+    /**
+     * The carousel only shows while one of its apps has focus; otherwise it slides
+     * below the screen edge and only the tabs stay, low on the screen.
+     */
+    private fun showCarousel(show: Boolean, animate: Boolean = true) {
+        if (show == carouselShown) return
+        carouselShown = show
+        val dy = if (show) 0f else appsRow.height.takeIf { it > 0 }?.toFloat() ?: (116 * resources.displayMetrics.density)
+        val anim = appsBlock.animate().translationY(dy).setDuration(if (animate) 260L else 0L)
+        anim.start()
+        appsRow.animate().alpha(if (show) 1f else 0f).setDuration(if (animate) 200L else 0L).start()
     }
 
-    private fun focusPanel(pos: Int) = focusIn(panelList, pos)
+    private fun isInside(v: View, parent: View): Boolean {
+        var p: Any? = v
+        while (p is View) {
+            if (p === parent) return true
+            p = p.parent
+        }
+        return false
+    }
 
-    private fun focusApps() {
-        if (appsAdapter.itemCount == 0) return
-        focusIn(appsRow, appsAdapter.lastFocused.coerceIn(0, appsAdapter.itemCount - 1))
+    private fun focusTabs() {
+        (0 until tabs.childCount).map { tabs.getChildAt(it) }.firstOrNull { it.isSelected }?.requestFocus()
+    }
+
+    private fun focusApps(pos: Int = appsAdapter.lastFocused) {
+        if (appsAdapter.itemCount == 0) return focusTabs()
+        focusIn(appsRow, pos.coerceIn(0, appsAdapter.itemCount - 1))
     }
 
     private fun focusIn(list: RecyclerView, pos: Int) {
@@ -357,16 +469,30 @@ class MainActivity : Activity() {
     private fun appMenu(item: AppItem) {
         val options = arrayOf(
             if (item.favorite) "Quitar de favoritas" else "Mover al principio",
+            "Categoría: ${item.category.label}",
             "Ocultar",
             "Información de la app",
         )
         dialog().setTitle(item.label).setItems(options) { _, which ->
             when (which) {
                 0 -> { cfg.toggleIn(Config.FAVORITE_APPS, item.pkg); refreshApps() }
-                1 -> { cfg.toggleIn(Config.HIDDEN_APPS, item.pkg); refreshApps() }
-                2 -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${item.pkg}")))
+                1 -> chooseCategory(item)
+                2 -> { cfg.toggleIn(Config.HIDDEN_APPS, item.pkg); refreshApps() }
+                3 -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${item.pkg}")))
             }
         }.show()
+    }
+
+    private fun chooseCategory(item: AppItem) {
+        val cats = AppCategory.values()
+        val labels = cats.map { it.label }.toTypedArray() + "Automática"
+        val current = cfg.appCategory(item.pkg)?.let { k -> cats.indexOfFirst { it.key == k } } ?: cats.size
+        dialog().setTitle("Categoría de ${item.label}")
+            .setSingleChoiceItems(labels, current) { d, which ->
+                cfg.setAppCategory(item.pkg, cats.getOrNull(which)?.key)
+                refreshApps()
+                d.dismiss()
+            }.show()
     }
 
     private fun launcherMenu() {

@@ -2,6 +2,7 @@ package ar.living.launcher
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.drawable.Drawable
 
 data class AppItem(
@@ -11,6 +12,7 @@ data class AppItem(
     val icon: Drawable?,
     val intent: Intent,
     val favorite: Boolean,
+    val category: AppCategory,
 ) {
     val isSettingsTile get() = pkg == SETTINGS_TILE
 
@@ -19,7 +21,58 @@ data class AppItem(
     }
 }
 
+/** App groups shown as tabs above the carousel. */
+enum class AppCategory(val key: String, val label: String) {
+    VIDEO("video", "Video"),
+    MUSIC("musica", "Música"),
+    GAMES("juegos", "Juegos"),
+    OTHER("otras", "Otras"),
+    SYSTEM("sistema", "Sistema");
+
+    companion object {
+        fun of(key: String?) = values().firstOrNull { it.key == key }
+    }
+}
+
 object Apps {
+
+    /** Apps whose category Android doesn't report, or reports wrong. */
+    private val KNOWN = mapOf(
+        "com.netflix.ninja" to AppCategory.VIDEO,
+        "com.disney.disneyplus" to AppCategory.VIDEO,
+        "com.google.android.youtube.tv" to AppCategory.VIDEO,
+        "ar.com.flow.androidtv" to AppCategory.VIDEO,
+        "com.dazn" to AppCategory.VIDEO,
+        "com.amazon.amazonvideo.livingroom" to AppCategory.VIDEO,
+        "com.hbo.hbonow" to AppCategory.VIDEO,
+        "com.wbd.stream" to AppCategory.VIDEO,
+        "com.cbs.ott" to AppCategory.VIDEO,
+        "com.google.android.youtube.tvmusic" to AppCategory.MUSIC,
+        "com.spotify.tv.android" to AppCategory.MUSIC,
+        // Settings, TV manual/help, TV tuner, media player, store, other launchers.
+        "com.android.tv.settings" to AppCategory.SYSTEM,
+        "org.droidtv.eum" to AppCategory.SYSTEM,
+        "com.tpv.xmic.ots.cms.client" to AppCategory.SYSTEM,
+        "com.mediatek.wwtv.tvcenter" to AppCategory.SYSTEM,
+        "com.mediatek.wwtv.mediaplayer" to AppCategory.SYSTEM,
+        "com.android.vending" to AppCategory.SYSTEM,
+        "com.spocky.projengmenu" to AppCategory.SYSTEM,
+    )
+
+    private fun categoryOf(pkg: String, ai: ApplicationInfo, cfg: Config): AppCategory {
+        AppCategory.of(cfg.appCategory(pkg))?.let { return it }
+        KNOWN[pkg]?.let { return it }
+        if (ai.category == ApplicationInfo.CATEGORY_GAME) return AppCategory.GAMES
+        @Suppress("DEPRECATION")
+        if (ai.flags and ApplicationInfo.FLAG_IS_GAME != 0) return AppCategory.GAMES
+        return when (ai.category) {
+            ApplicationInfo.CATEGORY_VIDEO, ApplicationInfo.CATEGORY_IMAGE -> AppCategory.VIDEO
+            ApplicationInfo.CATEGORY_AUDIO -> AppCategory.MUSIC
+            else -> if (ai.flags and ApplicationInfo.FLAG_SYSTEM != 0 &&
+                ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP == 0
+            ) AppCategory.SYSTEM else AppCategory.OTHER
+        }
+    }
 
     fun list(ctx: Context, cfg: Config, includeHidden: Boolean = false): List<AppItem> {
         val pm = ctx.packageManager
@@ -44,6 +97,7 @@ object Apps {
                     icon = ri.loadIcon(pm),
                     intent = launch,
                     favorite = ai.packageName in favorites,
+                    category = categoryOf(ai.packageName, ai.applicationInfo, cfg),
                 )
             }
 

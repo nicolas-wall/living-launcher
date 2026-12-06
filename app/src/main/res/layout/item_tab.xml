@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="34dp"
+    android:layout_marginEnd="6dp"
+    android:background="@drawable/tab_bg"
+    android:focusable="true"
+    android:gravity="center"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:shadowColor="#99000000"
+    android:shadowRadius="6"
+    android:textColor="@color/row_text"
+    android:textSize="15sp"
+    android:textStyle="bold" />
