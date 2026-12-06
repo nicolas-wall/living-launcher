@@ -43,6 +43,10 @@ class MainActivity : Activity() {
     private lateinit var tabs: LinearLayout
     private lateinit var appsBlock: View
     private lateinit var scrim: View
+    private lateinit var calendarLayer: View
+    private lateinit var board: CalendarBoard
+    private var calendarAt = 0L
+    private var calendarDay: java.time.LocalDate? = null
     private lateinit var dateView: TextView
     private lateinit var weatherView: TextView
     private lateinit var weatherDetail: TextView
@@ -69,6 +73,8 @@ class MainActivity : Activity() {
         override fun run() {
             updateDate()
             if (System.currentTimeMillis() - weatherAt > WEATHER_EVERY_MS) refreshWeather()
+            if (isCalendar && (System.currentTimeMillis() - calendarAt > CALENDAR_EVERY_MS ||
+                    calendarDay != java.time.LocalDate.now())) refreshCalendar()
             handler.postDelayed(this, 60_000)
         }
     }
@@ -94,6 +100,8 @@ class MainActivity : Activity() {
         tabs = findViewById(R.id.tabs)
         appsBlock = findViewById(R.id.appsBlock)
         scrim = findViewById(R.id.scrim)
+        calendarLayer = findViewById(R.id.calendarLayer)
+        board = CalendarBoard(calendarLayer)
         dateView = findViewById(R.id.date)
         weatherView = findViewById(R.id.weather)
         weatherDetail = findViewById(R.id.weatherDetail)
@@ -144,7 +152,7 @@ class MainActivity : Activity() {
         setIdle(false, animate = false)
         refreshInputs()
         refreshApps()
-        slideshow.start()
+        applyMode()
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         // Coming back from an app or input: start again on the tabs, apps hidden.
@@ -190,6 +198,17 @@ class MainActivity : Activity() {
             toast("Álbum configurado")
         }
         intent?.getStringExtra("city")?.let { setCity(it) }
+        // adb shell am start -n ar.living.launcher/.MainActivity --es calName "Juani" --es calUrl "https://calendar.google.com/calendar/ical/.../basic.ics"
+        val calUrl = intent?.getStringExtra("calUrl")
+        if (calUrl != null) {
+            cfg.addCalendar(intent.getStringExtra("calName") ?: "Calendario", calUrl)
+            calendarAt = 0
+            toast("Calendario agregado")
+        }
+        if (intent?.hasExtra("calClear") == true) cfg.clearCalendars()
+        // --es mode calendar | photos
+        intent?.getStringExtra("mode")?.let { cfg.homeMode = it }
+        if (intent?.extras != null && ::calendarLayer.isInitialized) applyMode()
     }
 
     @Deprecated("Deprecated in Java")
@@ -231,6 +250,40 @@ class MainActivity : Activity() {
         appsBlock.animate().alpha(if (on) 0f else 1f).setDuration(d).start()
         scrim.animate().alpha(if (on) 0.6f else 1f).setDuration(d).start()
         if (!on) resetIdleTimer()
+    }
+
+    // ---------- photos or family calendar ----------
+
+    private val isCalendar get() = cfg.homeMode == "calendar"
+
+    private fun applyMode() {
+        if (isCalendar) {
+            slideshow.stop()
+            calendarLayer.visibility = View.VISIBLE
+            scrim.visibility = View.GONE
+            refreshCalendar()
+        } else {
+            calendarLayer.visibility = View.GONE
+            scrim.visibility = View.VISIBLE
+            slideshow.start()
+        }
+    }
+
+    private fun refreshCalendar() {
+        val today = java.time.LocalDate.now()
+        val sources = cfg.calendars
+        val (from, to) = board.range(today)
+        calendarAt = System.currentTimeMillis()
+        calendarDay = today
+        if (sources.isEmpty()) {
+            board.render(today, emptyList(), configured = false)
+            return
+        }
+        io.execute {
+            val events = CalendarFeed.load(this, sources, from, to)
+            Log.i(TAG, "calendar: ${events.size} events in $from..$to from ${sources.size} calendars")
+            handler.post { if (isCalendar) board.render(today, events, configured = true) }
+        }
     }
 
     // ---------- clock, date, weather ----------
@@ -294,7 +347,7 @@ class MainActivity : Activity() {
             inputs.forEach { entries += PanelEntry.Input(it) }
         }
         entries += PanelEntry.Header("Ajustes")
-        entries += PanelEntry.Action(ACT_LAUNCHER, "Fondo, clima y launcher", "Fotos, ciudad, ocultos", R.drawable.ic_tune)
+        entries += PanelEntry.Action(ACT_LAUNCHER, "Fondo, clima y launcher", "Fotos o calendario, ciudad, ocultos", R.drawable.ic_tune)
         entries += PanelEntry.Action(ACT_NETWORK, "Red e Internet", null, R.drawable.ic_wifi)
         entries += PanelEntry.Action(ACT_SETTINGS, "Ajustes de la tele", null, R.drawable.ic_settings)
         panelAdapter.items = entries
@@ -543,6 +596,7 @@ class MainActivity : Activity() {
             "Álbum de Google Fotos (link compartido)",
             "Recargar fotos",
             "Ciudad del clima: ${cfg.weatherPlace.name}",
+            if (isCalendar) "Pantalla: calendario (cambiar a fotos)" else "Pantalla: fotos (cambiar a calendario)",
             "Mostrar entradas ocultas",
             "Mostrar apps ocultas",
         )
@@ -553,8 +607,9 @@ class MainActivity : Activity() {
                 }
                 1 -> { PhotoSource.clearCache(this); slideshow.restart(); toast("Recargando fotos") }
                 2 -> prompt("Ciudad", cfg.weatherPlace.name) { setCity(it) }
-                3 -> { cfg.setList(Config.HIDDEN_INPUTS, emptyList()); refreshInputs() }
-                4 -> { cfg.setList(Config.HIDDEN_APPS, emptyList()); refreshApps() }
+                3 -> { cfg.homeMode = if (isCalendar) "photos" else "calendar"; applyMode() }
+                4 -> { cfg.setList(Config.HIDDEN_INPUTS, emptyList()); refreshInputs() }
+                5 -> { cfg.setList(Config.HIDDEN_APPS, emptyList()); refreshApps() }
             }
         }.show()
     }
@@ -582,6 +637,7 @@ class MainActivity : Activity() {
         private const val TAG = "LivingLauncher"
         private const val WEATHER_EVERY_MS = 30 * 60_000L
         private const val CAROUSEL_HIDE_MS = 5_000L
+        private const val CALENDAR_EVERY_MS = 15 * 60_000L
         private const val ACT_LAUNCHER = "launcher"
         private const val ACT_NETWORK = "network"
         private const val ACT_SETTINGS = "settings"

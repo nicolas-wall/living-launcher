@@ -55,6 +55,46 @@ class Config(context: Context) {
         save()
     }
 
+    /** Home background: "photos" (slideshow) or "calendar" (family calendar). */
+    var homeMode: String
+        get() = json.optString("homeMode", "photos")
+        set(v) {
+            json.put("homeMode", v)
+            save()
+        }
+
+    /** Calendars for the calendar mode: [{name, url, color}]. The URLs are secret; they stay on the TV. */
+    val calendars: List<CalendarSource>
+        get() {
+            val a = json.optJSONArray("calendars") ?: return emptyList()
+            return (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                val url = o.optString("url").ifBlank { return@mapNotNull null }
+                CalendarSource(o.optString("name", "Calendario"), url, parseColor(o.optString("color"), i))
+            }
+        }
+
+    fun addCalendar(name: String, url: String) {
+        val a = json.optJSONArray("calendars") ?: JSONArray().also { json.put("calendars", it) }
+        // Replace a calendar with the same name.
+        val keep = JSONArray()
+        for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (it.optString("name") != name) keep.put(it) }
+        keep.put(JSONObject().put("name", name).put("url", url.trim()))
+        json.put("calendars", keep)
+        save()
+    }
+
+    fun clearCalendars() {
+        json.remove("calendars")
+        save()
+    }
+
+    private fun parseColor(s: String, i: Int): Int = try {
+        android.graphics.Color.parseColor(s)
+    } catch (e: Exception) {
+        CAL_COLORS[i % CAL_COLORS.size]
+    }
+
     val photoIntervalSec: Int get() = json.optInt("photoIntervalSec", 30).coerceAtLeast(5)
     val idleMinutes: Int get() = json.optInt("idleMinutes", 2).coerceAtLeast(1)
 
@@ -103,5 +143,9 @@ class Config(context: Context) {
         const val HIDDEN_INPUTS = "hiddenInputs"
         const val HIDDEN_APPS = "hiddenApps"
         const val FAVORITE_APPS = "favoriteApps"
+        private val CAL_COLORS = intArrayOf(
+            0xFF60A5FA.toInt(), 0xFFF472B6.toInt(), 0xFF4ADE80.toInt(),
+            0xFFFBBF24.toInt(), 0xFFA78BFA.toInt(), 0xFFF87171.toInt(),
+        )
     }
 }

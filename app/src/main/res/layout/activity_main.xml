@@ -31,6 +31,45 @@
         android:layout_height="match_parent"
         android:background="@drawable/scrim" />
 
+    <!-- calendar mode (instead of the photos): this week at the top right of the clock, the month below -->
+    <LinearLayout
+        android:id="@+id/calendarLayer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/calendar_bg"
+        android:orientation="vertical"
+        android:paddingStart="40dp"
+        android:paddingTop="28dp"
+        android:paddingEnd="40dp"
+        android:paddingBottom="52dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/weekBox"
+            android:layout_width="match_parent"
+            android:layout_height="196dp"
+            android:layout_marginStart="300dp"
+            android:layout_marginEnd="64dp"
+            android:orientation="vertical" />
+
+        <TextView
+            android:id="@+id/monthTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginBottom="4dp"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/monthGrid"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical" />
+    </LinearLayout>
+
     <!-- center: clock, date and weather at the top; app tabs and carousel at the bottom -->
     <LinearLayout
         android:id="@+id/center"
