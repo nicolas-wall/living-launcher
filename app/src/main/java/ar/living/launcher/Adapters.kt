@@ -156,6 +156,8 @@ class AppsAdapter(
     private val onOpen: (AppItem) -> Unit,
     private val onMenu: (AppItem) -> Unit,
     private val onUp: () -> Unit,
+    /** LEFT on the first app (-1) or RIGHT on the last one (+1): move to another category. */
+    private val onEdge: (Int) -> Unit,
 ) : RecyclerView.Adapter<AppsAdapter.VH>() {
 
     var items: List<AppItem> = emptyList()
@@ -168,16 +170,18 @@ class AppsAdapter(
         private set
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
+        val card: View = v.findViewById(R.id.card)
         val banner: ImageView = v.findViewById(R.id.banner)
         val iconBox: LinearLayout = v.findViewById(R.id.iconBox)
         val icon: ImageView = v.findViewById(R.id.icon)
         val label: TextView = v.findViewById(R.id.label)
+        val name: TextView = v.findViewById(R.id.name)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false)
-        // Clip the banner to the card's rounded background so the focus ring sits on its edge.
-        v.clipToOutline = true
+        // Clip the banner to the card's rounded background.
+        v.findViewById<View>(R.id.card).clipToOutline = true
         return VH(v)
     }
 
@@ -192,16 +196,50 @@ class AppsAdapter(
         } else {
             h.banner.visibility = View.GONE
             h.iconBox.visibility = View.VISIBLE
-            if (item.isSettingsTile) h.icon.setImageResource(R.drawable.ic_settings) else h.icon.setImageDrawable(item.icon)
+            h.icon.setImageDrawable(item.icon)
             h.label.text = item.label
         }
+        h.name.text = item.label
         h.itemView.contentDescription = item.label
-        h.itemView.bindCard(
-            onClick = { onOpen(item) },
-            onMenu = { onMenu(item) },
-            onFocused = { lastFocused = h.bindingAdapterPosition },
-            // Nothing sits above the carousel, so UP jumps to the panel.
-            onDpad = { k -> if (k == KeyEvent.KEYCODE_DPAD_UP) { onUp(); true } else false },
-        )
+
+        // Selected app: a bit bigger, with its name under it. The rest: a bit smaller.
+        fun look(focused: Boolean, animate: Boolean) {
+            val s = if (focused) FOCUS_SCALE else REST_SCALE
+            val a = if (focused) 1f else 0f
+            if (animate) {
+                h.card.animate().scaleX(s).scaleY(s).setDuration(150).start()
+                h.name.animate().alpha(a).setDuration(150).start()
+            } else {
+                h.card.scaleX = s; h.card.scaleY = s; h.name.alpha = a
+            }
+            h.card.elevation = if (focused) 12f else 0f
+        }
+        look(h.itemView.isFocused, animate = false)
+
+        h.itemView.setOnClickListener { onOpen(item) }
+        h.itemView.setOnLongClickListener { onMenu(item); true }
+        h.itemView.setOnFocusChangeListener { _, has ->
+            look(has, animate = true)
+            if (has) lastFocused = h.bindingAdapterPosition
+        }
+        h.itemView.setOnKeyListener { _, k, e ->
+            if (k == KeyEvent.KEYCODE_MENU && e.action == KeyEvent.ACTION_UP) {
+                onMenu(item); return@setOnKeyListener true
+            }
+            if (e.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            val pos = h.bindingAdapterPosition
+            when {
+                k == KeyEvent.KEYCODE_DPAD_UP -> { onUp(); true }
+                k == KeyEvent.KEYCODE_DPAD_DOWN -> true
+                k == KeyEvent.KEYCODE_DPAD_RIGHT && pos == items.size - 1 -> { onEdge(1); true }
+                k == KeyEvent.KEYCODE_DPAD_LEFT && pos == 0 -> { onEdge(-1); true }
+                else -> false
+            }
+        }
+    }
+
+    companion object {
+        private const val FOCUS_SCALE = 1.12f
+        private const val REST_SCALE = 0.9f
     }
 }

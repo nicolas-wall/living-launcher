@@ -38,7 +38,7 @@
         android:layout_height="match_parent"
         android:orientation="vertical"
         android:paddingTop="30dp"
-        android:paddingBottom="26dp">
+        android:paddingBottom="8dp">
 
         <LinearLayout
             android:id="@+id/info"
@@ -101,11 +101,12 @@
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/appsRow"
                 android:layout_width="match_parent"
-                android:layout_height="116dp"
+                android:layout_height="122dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
-                android:paddingStart="44dp"
-                android:paddingEnd="44dp" />
+                android:paddingStart="48dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="48dp" />
         </LinearLayout>
     </LinearLayout>
 

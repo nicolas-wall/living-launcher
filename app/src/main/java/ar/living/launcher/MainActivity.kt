@@ -17,6 +17,7 @@ import android.text.InputType
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ImageView
@@ -55,6 +56,11 @@ class MainActivity : Activity() {
     /** Selected app tab. */
     private var category: AppCategory? = null
     private var carouselShown = true
+    /** True from onResume until the first key: the start position (tabs) must win. */
+    private var freshStart = false
+    private var categories: List<AppCategory> = emptyList()
+    /** After a few seconds without touching the remote, the apps hide again. */
+    private val hideCarousel = Runnable { if (carouselShown) focusTabs() }
     private val panelOpen get() = panel.visibility == View.VISIBLE
     private var weatherAt = 0L
     private val goIdle = Runnable { setIdle(true) }
@@ -95,7 +101,7 @@ class MainActivity : Activity() {
         appsRow = findViewById(R.id.appsRow)
 
         panelAdapter = PanelAdapter(::openInput, ::inputMenu, ::panelAction, onLeft = { closePanel() })
-        appsAdapter = AppsAdapter(::openApp, ::appMenu, onUp = ::focusTabs)
+        appsAdapter = AppsAdapter(::openApp, ::appMenu, onUp = ::focusTabs, onEdge = ::nextCategory)
         gear.setOnClickListener { openPanel() }
         gear.setOnKeyListener { _, k, e ->
             if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_DOWN) { focusTabs(); true } else false
@@ -141,12 +147,22 @@ class MainActivity : Activity() {
         slideshow.start()
         handler.removeCallbacks(ticker)
         handler.post(ticker)
-        if (currentFocus == null) focusFirst()
+        // Coming back from an app or input: start again on the tabs, apps hidden.
+        closePanel(animate = false)
+        freshStart = true
+        focusFirst()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // When the window gets focus Android may hand it to the first app card; put it back on the tabs.
+        if (hasFocus && freshStart) appsRow.post { if (freshStart) focusFirst() }
     }
 
     override fun onPause() {
         handler.removeCallbacks(goIdle)
         handler.removeCallbacks(ticker)
+        handler.removeCallbacks(hideCarousel)
         slideshow.stop()
         super.onPause()
     }
@@ -185,7 +201,10 @@ class MainActivity : Activity() {
     // ---------- idle mode ----------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        freshStart = false
         resetIdleTimer()
+        handler.removeCallbacks(hideCarousel)
+        if (carouselShown) handler.postDelayed(hideCarousel, CAROUSEL_HIDE_MS)
         if (idle && event.action == KeyEvent.ACTION_DOWN) {
             setIdle(false)
             swallowNextUp = true
@@ -290,6 +309,7 @@ class MainActivity : Activity() {
     /** Tabs above the carousel: every category that has apps (Video first). */
     private fun buildTabs() {
         val cats = AppCategory.values().filter { c -> allApps.any { it.category == c } }
+        categories = cats
         if (category !in cats) category = cats.firstOrNull()
         val hadFocus = tabs.hasFocus()
         tabs.removeAllViews()
@@ -300,11 +320,7 @@ class MainActivity : Activity() {
             tv.isSelected = c == category
             // Like Android TV: moving onto a tab switches the carousel.
             tv.setOnFocusChangeListener { _, has ->
-                if (has && category != c) {
-                    category = c
-                    for (i in 0 until tabs.childCount) tabs.getChildAt(i).let { it.isSelected = it.tag == c }
-                    applyCategory()
-                }
+                if (has && category != c) selectCategory(c)
             }
             tv.setOnClickListener { focusApps(0) }
             tv.setOnKeyListener { _, k, e ->
@@ -317,6 +333,31 @@ class MainActivity : Activity() {
             tabs.addView(tv)
         }
         if (hadFocus) focusTabs()
+    }
+
+    private fun selectCategory(c: AppCategory) {
+        category = c
+        for (i in 0 until tabs.childCount) tabs.getChildAt(i).let { it.isSelected = it.tag == c }
+        applyCategory()
+    }
+
+    /** From the ends of the carousel, go on to the next/previous category, wrapping around. */
+    private fun nextCategory(delta: Int) {
+        if (categories.isEmpty()) return
+        val i = categories.indexOf(category).coerceAtLeast(0)
+        // Park focus on the carousel itself while its apps are swapped, so it doesn't
+        // fall onto a tab (which would switch category again and hide the carousel).
+        appsRow.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        appsRow.isFocusable = true
+        appsRow.requestFocus()
+        selectCategory(categories[Math.floorMod(i + delta, categories.size)])
+        val target = if (delta > 0) 0 else appsAdapter.itemCount - 1
+        appsRow.scrollToPosition(target)
+        appsRow.post {
+            appsRow.layoutManager?.findViewByPosition(target)?.requestFocus()
+            appsRow.isFocusable = false
+            appsRow.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
     }
 
     private fun applyCategory() {
@@ -368,6 +409,8 @@ class MainActivity : Activity() {
     private fun showCarousel(show: Boolean, animate: Boolean = true) {
         if (show == carouselShown) return
         carouselShown = show
+        handler.removeCallbacks(hideCarousel)
+        if (show) handler.postDelayed(hideCarousel, CAROUSEL_HIDE_MS)
         val dy = if (show) 0f else appsRow.height.takeIf { it > 0 }?.toFloat() ?: (116 * resources.displayMetrics.density)
         val anim = appsBlock.animate().translationY(dy).setDuration(if (animate) 260L else 0L)
         anim.start()
@@ -538,6 +581,7 @@ class MainActivity : Activity() {
     companion object {
         private const val TAG = "LivingLauncher"
         private const val WEATHER_EVERY_MS = 30 * 60_000L
+        private const val CAROUSEL_HIDE_MS = 5_000L
         private const val ACT_LAUNCHER = "launcher"
         private const val ACT_NETWORK = "network"
         private const val ACT_SETTINGS = "settings"
